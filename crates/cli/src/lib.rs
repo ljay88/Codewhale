@@ -7610,7 +7610,7 @@ fn app_server_serve_passthrough(args: &AppServerArgs) -> Vec<String> {
 }
 
 fn web_serve_passthrough(args: &WebArgs) -> Vec<String> {
-    let mut forwarded = vec![
+    let forwarded = vec![
         "serve".to_string(),
         "--web".to_string(),
         "--host".to_string(),
