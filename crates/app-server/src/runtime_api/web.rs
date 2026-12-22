@@ -66,6 +66,7 @@ pub(super) enum BootstrapError {
 }
 
 impl RuntimeWebState {
+    #[cfg(test)]
     pub(super) fn new() -> (Self, String) {
         Self::new_with_dist(configured_web_dist().ok().flatten())
     }
@@ -89,6 +90,7 @@ impl RuntimeWebState {
         self.web_dist_dir.as_deref().map(PathBuf::as_path)
     }
 
+    #[cfg(test)]
     pub(super) fn new_with_dist(web_dist_dir: Option<PathBuf>) -> (Self, String) {
         Self::new_with_ttls_and_dist(BOOTSTRAP_TTL, WEB_SESSION_TTL, web_dist_dir)
     }
@@ -105,6 +107,7 @@ impl RuntimeWebState {
         Self::new_with_ttls_and_dist(bootstrap_ttl, session_ttl, None)
     }
 
+    #[cfg(test)]
     fn new_with_ttls_and_dist(
         bootstrap_ttl: Duration,
         session_ttl: Duration,
