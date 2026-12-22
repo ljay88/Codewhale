@@ -1,7 +1,10 @@
 name: Nightly
 
-# Manual artifact build for final release validation.
+# Artifact build for the feature branch and manual final release validation.
 on:
+  push:
+    branches:
+      - configurable-ip-listening-c93f2
   workflow_dispatch:
 
 permissions:
