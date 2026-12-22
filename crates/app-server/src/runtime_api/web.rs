@@ -50,6 +50,7 @@ pub(super) struct RuntimeWebState {
     stream_tickets: Arc<Mutex<Vec<BootstrapCapability>>>,
     session_expires_at: Instant,
     web_dist_dir: Option<Arc<PathBuf>>,
+    bind_host: Option<IpAddr>,
 }
 
 struct BootstrapCapability {
@@ -69,12 +70,34 @@ impl RuntimeWebState {
         Self::new_with_dist(configured_web_dist().ok().flatten())
     }
 
+    /// Build the web state for a server bound to `bind_host`. When the bind
+    /// host is not a loopback address, the one-time bootstrap exchange also
+    /// accepts peers connecting to that exact address (in addition to
+    /// loopback), so `codewhale web --host <addr>` remains usable from
+    /// another machine. Wildcard binds (0.0.0.0 / ::) keep the strict
+    /// loopback-only bootstrap rule.
+    pub(super) fn new_for_bind(bind_host: &str) -> (Self, String) {
+        let bind_addr = bind_host.parse::<IpAddr>().ok();
+        let allowed_non_loopback = bind_addr.filter(|addr| !addr.is_loopback());
+        Self::new_with_dist_and_bind(
+            configured_web_dist().ok().flatten(),
+            allowed_non_loopback,
+        )
+    }
+
     pub(super) fn dist_dir(&self) -> Option<&FsPath> {
         self.web_dist_dir.as_deref().map(PathBuf::as_path)
     }
 
     pub(super) fn new_with_dist(web_dist_dir: Option<PathBuf>) -> (Self, String) {
         Self::new_with_ttls_and_dist(BOOTSTRAP_TTL, WEB_SESSION_TTL, web_dist_dir)
+    }
+
+    fn new_with_dist_and_bind(
+        web_dist_dir: Option<PathBuf>,
+        bind_host: Option<IpAddr>,
+    ) -> (Self, String) {
+        Self::new_with_ttls_and_bind(BOOTSTRAP_TTL, WEB_SESSION_TTL, web_dist_dir, bind_host)
     }
 
     #[cfg(test)]
@@ -86,6 +109,15 @@ impl RuntimeWebState {
         bootstrap_ttl: Duration,
         session_ttl: Duration,
         web_dist_dir: Option<PathBuf>,
+    ) -> (Self, String) {
+        Self::new_with_ttls_and_bind(bootstrap_ttl, session_ttl, web_dist_dir, None)
+    }
+
+    fn new_with_ttls_and_bind(
+        bootstrap_ttl: Duration,
+        session_ttl: Duration,
+        web_dist_dir: Option<PathBuf>,
+        bind_host: Option<IpAddr>,
     ) -> (Self, String) {
         let nonce = format!("{BOOTSTRAP_PREFIX}{}", Uuid::new_v4().simple());
         let session_token = format!(
@@ -107,6 +139,7 @@ impl RuntimeWebState {
             stream_tickets: Arc::new(Mutex::new(Vec::new())),
             session_expires_at: Instant::now() + session_ttl,
             web_dist_dir: validated_dist,
+            bind_host,
         };
         (state, nonce)
     }
@@ -116,7 +149,7 @@ impl RuntimeWebState {
         nonce: &str,
         peer_ip: IpAddr,
     ) -> Result<(String, String), BootstrapError> {
-        if !peer_ip.is_loopback() {
+        if !peer_ip.is_loopback() && self.bind_host != Some(peer_ip) {
             return Err(BootstrapError::NonLoopback);
         }
         if !valid_bootstrap_nonce(nonce) {

@@ -1927,7 +1927,7 @@ struct ServeArgs {
     /// Start runtime HTTP/SSE API server with the built-in mobile control page
     #[arg(long)]
     mobile: bool,
-    /// Start the embedded loopback-only browser client and open it
+    /// Start the embedded browser client and open it
     #[arg(long)]
     web: bool,
     /// Show a QR code for the mobile URL in the terminal (requires --mobile)
@@ -3431,9 +3431,6 @@ async fn run_async_main_dispatch(
                     }
                     let cors_origins = resolve_cors_origins(&config, &args.cors_origin);
                     let bind_host = resolve_serve_bind_host(args.mobile, args.host);
-                    if args.web && bind_host.host != "127.0.0.1" {
-                        bail!("Codewhale web is loopback-only and must bind to 127.0.0.1");
-                    }
                     codewhale_app_server::runtime_api::run_http_server(
                         config,
                         workspace,

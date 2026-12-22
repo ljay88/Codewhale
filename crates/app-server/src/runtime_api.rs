@@ -1130,7 +1130,7 @@ impl crate::RuntimeOwnerFrontend for CapturedRuntimeFrontend {
                     state.auth_required,
                     "Codewhale web requires Runtime authentication"
                 );
-                let (web, nonce) = web::RuntimeWebState::new();
+                let (web, nonce) = web::RuntimeWebState::new_for_bind(&state.bind_host);
                 (Some(web), Some(web::bootstrap_url(endpoint, &nonce)))
             } else {
                 (None, None)
@@ -1298,8 +1298,11 @@ pub struct RuntimeApiOptions {
     /// Enables the built-in mobile control page at `/mobile`.
     pub mobile: bool,
     /// Enables the embedded local browser client and opens it after binding.
-    /// Web mode is always loopback-only and uses a one-time bootstrap cookie
-    /// exchange rather than exposing the Runtime token to the browser URL.
+    /// Web mode uses a one-time bootstrap cookie exchange rather than
+    /// exposing the Runtime token to the browser URL. The bootstrap is
+    /// loopback-only by default; when the server binds to a non-loopback
+    /// host, bootstrap exchanges are restricted to that bind address so a
+    /// remote operator can still open the client from another machine.
     pub web: bool,
     /// Show a QR code for the mobile URL in the terminal.
     pub show_qr: bool,
@@ -2642,7 +2645,7 @@ pub async fn run_http_server(
         runtime_token
             .as_ref()
             .context("Codewhale web requires a Runtime authentication token")?;
-        let (web, bootstrap) = web::RuntimeWebState::new();
+        let (web, bootstrap) = web::RuntimeWebState::new_for_bind(&options.host);
         (Some(web), Some(bootstrap))
     } else {
         (None, None)
@@ -3170,9 +3173,6 @@ fn validate_runtime_listener_security(options: &RuntimeApiOptions) -> Result<()>
     if options.port == 0 && (options.web || options.mobile || !is_loopback_bind_host(&options.host))
     {
         bail!("Port must be > 0");
-    }
-    if options.web && options.host != "127.0.0.1" {
-        bail!("Codewhale web is loopback-only and must bind to 127.0.0.1");
     }
     if options.web && options.insecure_no_auth {
         bail!("Codewhale web requires Runtime authentication; remove --insecure");

@@ -338,10 +338,10 @@ Forwarded serve options:
       --mcp                 Start MCP server over stdio
       --http                Start runtime HTTP/SSE API server
       --mobile              Start runtime HTTP/SSE API server with the mobile control page
-      --web                 Start the embedded loopback-only browser client
+      --web                 Start the embedded browser client (opens automatically)
       --qr                  Show a QR code for the mobile URL (requires --mobile)
       --acp                 Start ACP server over stdio for editor clients
-      --host <HOST>         Bind host (default 127.0.0.1; --mobile is loopback-only)
+      --host <HOST>         Bind host (default 127.0.0.1; --mobile is loopback-only; --web accepts any host but non-loopback binds expose the client to the network)
       --port <PORT>         Bind port [default: 7878]
       --workers <WORKERS>   Background task worker count (1-8)
       --cors-origin <URL>   Additional CORS origin to allow (repeatable)
@@ -832,7 +832,12 @@ struct TuiPassthroughArgs {
 
 #[derive(Debug, Args)]
 struct WebArgs {
-    /// Loopback port for the local Runtime API and embedded client.
+    /// Bind host for the local Runtime API and embedded client.
+    /// Defaults to 127.0.0.1 (loopback). Non-loopback hosts are allowed but
+    /// expose the web client to any peer that can route to this address.
+    #[arg(long, value_name = "HOST", default_value = "127.0.0.1")]
+    host: String,
+    /// Bind port for the local Runtime API and embedded client.
     #[arg(long, default_value_t = 7878)]
     port: u16,
 }
@@ -7605,12 +7610,27 @@ fn app_server_serve_passthrough(args: &AppServerArgs) -> Vec<String> {
 }
 
 fn web_serve_passthrough(args: &WebArgs) -> Vec<String> {
-    vec![
+    let mut forwarded = vec![
         "serve".to_string(),
         "--web".to_string(),
+        "--host".to_string(),
+        args.host.clone(),
         "--port".to_string(),
         args.port.to_string(),
-    ]
+    ];
+    if !is_loopback_web_host(&args.host) {
+        eprintln!(
+            "warning: codewhale web is bound to {}; the embedded client and its \
+             one-time bootstrap are reachable from any peer that can route to this address.",
+            args.host
+        );
+    }
+    forwarded
+}
+
+fn is_loopback_web_host(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<std::net::IpAddr>().is_ok_and(|addr| addr.is_loopback())
 }
 
 fn app_server_token_from_env() -> Option<String> {
@@ -11118,25 +11138,42 @@ verbosity = "concise"
 
     #[test]
     fn web_command_is_typed_and_delegates_without_auth_material() {
-        let cli = parse_ok(&["codewhale", "web", "--port", "9091"]);
+        let cli = parse_ok(&["codewhale", "web", "--host", "0.0.0.0", "--port", "9091"]);
         let args = match cli.command {
             Some(Commands::Web(args)) => args,
             other => panic!("expected web command, got {other:?}"),
         };
+        assert_eq!(args.host, "0.0.0.0");
         assert_eq!(args.port, 9091);
         let forwarded = web_serve_passthrough(&args);
-        assert_eq!(forwarded, ["serve", "--web", "--port", "9091"]);
+        assert_eq!(
+            forwarded,
+            ["serve", "--web", "--host", "0.0.0.0", "--port", "9091"]
+        );
         assert!(!forwarded.iter().any(|arg| arg.contains("token")));
     }
 
     #[test]
-    fn web_command_defaults_to_runtime_port_and_documents_bootstrap_boundary() {
+    fn web_command_defaults_to_loopback_host_and_runtime_port() {
         let cli = parse_ok(&["codewhale", "web"]);
         assert!(matches!(
             cli.command,
-            Some(Commands::Web(WebArgs { port: 7878 }))
+            Some(Commands::Web(WebArgs {
+                host: ref h,
+                port: 7878
+            })) if h == "127.0.0.1"
         ));
+        let args = match cli.command {
+            Some(Commands::Web(args)) => args,
+            other => panic!("expected web command, got {other:?}"),
+        };
+        let forwarded = web_serve_passthrough(&args);
+        assert_eq!(
+            forwarded,
+            ["serve", "--web", "--host", "127.0.0.1", "--port", "7878"]
+        );
         let help = help_for(&["codewhale", "web", "--help"]);
+        assert!(help.contains("--host"));
         assert!(help.contains("--port"));
         assert!(help.contains("one-time loopback bootstrap"));
         assert!(!help.contains("--auth-token"));
